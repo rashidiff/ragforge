@@ -40,9 +40,18 @@ def delete_chat(chat_id: UUID, request: Request):
     return Response(status_code=204)
 
 
-@router.get("/{chat_id}/messages", response_model=MessageList)
-def messages(chat_id: UUID, request: Request):
-    return {"messages": request.app.state.runtime.chats.messages(str(chat_id))}
+@router.get("/{chat_id}/messages", response_model=MessageList, response_model_exclude_none=True)
+def messages(
+    chat_id: UUID,
+    request: Request,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    before_sequence: int | None = Query(default=None, ge=1),
+):
+    chats = request.app.state.runtime.chats
+    if limit is None:
+        return {"messages": chats.messages(str(chat_id))}
+    items, has_more, cursor = chats.message_page(str(chat_id), limit, before_sequence)
+    return {"messages": items, "has_more": has_more, "next_before_sequence": cursor}
 
 
 @router.get("/{chat_id}/export")

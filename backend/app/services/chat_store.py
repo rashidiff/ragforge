@@ -96,6 +96,11 @@ class ChatStore:
             self.get(chat_id)
             return self.history.records(chat_id)
 
+    def message_page(self, chat_id: str, limit: int, before_sequence: int | None = None):
+        with self.state.lock:
+            self.get(chat_id)
+            return self.history.page(chat_id, limit, before_sequence)
+
     def append_message(self, chat_id: str, request_id: str, role: str, content: str, **options):
         """Future orchestration uses this guard so deleted chats cannot be resurrected."""
         with self.state.lock:
@@ -144,6 +149,7 @@ class ChatStore:
                     )
                     durable_replace(backup, original)
                     durable_replace(self.history.path, retained)
+                    self.history.recover()
 
             def forget_memory(state):
                 chats = state.get("chats")

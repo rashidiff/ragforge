@@ -17,6 +17,28 @@ def test_verbatim_unicode_and_incomplete_records(tmp_path):
     assert len(store.records()) == 2
 
 
+def test_unicode_line_separators_do_not_split_jsonl_records(tmp_path):
+    store = HistoryStore(tmp_path / "history.jsonl")
+    text = "before\u2028middle\u2029after"
+    store.append_message("chat", "req", "user", text, message_id="separator")
+    reopened = HistoryStore(store.path)
+    assert reopened.records("chat")[0]["content"] == text
+    reopened.append_message("chat", "req2", "assistant", "still works")
+    assert len(reopened.records("chat")) == 2
+
+
+def test_chat_page_reads_latest_records_with_cursor(tmp_path):
+    store = HistoryStore(tmp_path / "history.jsonl")
+    for number in range(5):
+        store.append_message("chat", str(number), "user", str(number))
+    page, more, cursor = store.page("chat", 2)
+    assert [item["content"] for item in page] == ["3", "4"]
+    assert more is True
+    previous, more, cursor = store.page("chat", 2, cursor)
+    assert [item["content"] for item in previous] == ["1", "2"]
+    assert more is True and cursor == 2
+
+
 def test_concurrent_append_order(tmp_path):
     store = HistoryStore(tmp_path / "history.jsonl")
     with ThreadPoolExecutor(max_workers=8) as pool:

@@ -36,6 +36,14 @@ class VectorIndex:
             json.dumps(list(self.chunk_ids)), encoding="utf-8"
         )
 
+    def vectors(self):
+        """Return vectors in stable chunk-id order for safe generation reuse."""
+        import numpy as np
+
+        return np.asarray(
+            [self.index.reconstruct(index) for index in range(self.index.ntotal)], dtype="float32"
+        )
+
     @classmethod
     def load(cls, directory: Path):
         import faiss

@@ -341,7 +341,7 @@ class IndexManager:
         documents = [
             entry for entry in self.library.list() if entry["status"] not in {"deleted", "deleting"}
         ]
-        chunks, included, warnings_by_id = [], {}, {}
+        chunks, included, warnings_by_id, reusable_vectors = [], {}, {}, []
         # An empty generation must also remove every old source, without a model download.
         if documents:
             self._progress(job_id, "loading_model")
@@ -350,6 +350,13 @@ class IndexManager:
             target = min(self.settings.chunk_tokens, self.embeddings.max_document_tokens)
             overlap = min(self.settings.chunk_overlap, max(0, target - 1))
             chunker = Chunker(self.embeddings.tokenizer, target, overlap)
+            build_config = {
+                "ocr_enabled": self.settings.ocr_enabled,
+                "ocr_languages": self.settings.ocr_languages,
+                "chunk_tokens": target,
+                "chunk_overlap": overlap,
+                "embedding_identity": identity,
+            }
         else:
             identity = {
                 "model": self.settings.embedding_model,
@@ -358,8 +365,27 @@ class IndexManager:
                 "normalized": True,
                 "encoding": "empty",
             }
+            build_config = None
+        reusable = {}
+        if (
+            self._snapshot is not None
+            and self._compatible(self._snapshot)
+            and self._snapshot.build_config == build_config
+        ):
+            reusable = {chunk.document_id: [] for chunk in self._snapshot.chunks}
+            for chunk, vector in zip(self._snapshot.chunks, self._snapshot.vector.vectors()):
+                reusable[chunk.document_id].append((chunk, vector))
         for position, document in enumerate(documents):
             identifier = document["document_id"]
+            cached = reusable.get(identifier)
+            if cached and document["sha256"] == (self._snapshot.document_hashes or {}).get(
+                identifier
+            ):
+                chunks.extend(chunk for chunk, _ in cached)
+                reusable_vectors.extend(vector for _, vector in cached)
+                included[identifier] = document["sha256"]
+                warnings_by_id[identifier] = list(document.get("warnings", []))
+                continue
             self._progress(job_id, "extracting", position, len(documents), identifier)
 
             def report_ocr_page(processed: int, total: int, identifier=identifier):
@@ -391,8 +417,8 @@ class IndexManager:
         if chunks:
             import numpy as np
 
-            batches = []
-            for start in range(0, len(chunks), 32):
+            batches = [np.asarray(reusable_vectors, dtype="float32")] if reusable_vectors else []
+            for start in range(len(reusable_vectors), len(chunks), 32):
                 self._progress(job_id, "embedding", start, len(chunks))
                 batches.append(
                     self.embeddings.documents([chunk.text for chunk in chunks[start : start + 32]])
@@ -406,7 +432,7 @@ class IndexManager:
         version = str(uuid4())
         directory = self.root / version
         directory.mkdir()
-        snapshot = HybridSnapshot.build(version, identity, chunks, vectors)
+        snapshot = HybridSnapshot.build(version, identity, chunks, vectors, build_config, included)
         snapshot.save(directory)
         # This is runtime generation validation, not a development test/verification run.
         for path in directory.iterdir():
