@@ -382,7 +382,11 @@ class IndexManager:
         for position, document in enumerate(documents):
             identifier = document["document_id"]
             cached = reusable.get(identifier)
-            if cached and document["sha256"] == (snapshot.document_hashes or {}).get(identifier):
+            if (
+                cached
+                and snapshot is not None
+                and document["sha256"] == (snapshot.document_hashes or {}).get(identifier)
+            ):
                 chunks.extend(chunk for chunk, _ in cached)
                 reusable_vectors.extend(vector for _, vector in cached)
                 included[identifier] = document["sha256"]
