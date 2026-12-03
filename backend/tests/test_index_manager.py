@@ -186,6 +186,25 @@ def test_multiple_documents_publish_as_one_validated_generation(tmp_path, extrac
     manager.close()
 
 
+def test_upload_reuses_unchanged_document_vectors(tmp_path, extraction, monkeypatch):
+    manager = make_manager(tmp_path)
+    calls = []
+    original = manager.embeddings.documents
+
+    def counted(texts):
+        calls.extend(texts)
+        return original(texts)
+
+    monkeypatch.setattr(manager.embeddings, "documents", counted)
+    manager.submit("upload", pdf=upload(manager, "first document"))
+    finish(manager)
+    first_call_count = len(calls)
+    manager.submit("upload", pdf=upload(manager, "second document"))
+    finish(manager)
+    assert len(calls) == first_call_count + 1
+    manager.close()
+
+
 def test_embedding_configuration_change_rebuilds_vectors_with_new_identity(
     tmp_path, extraction, monkeypatch
 ):

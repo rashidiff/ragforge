@@ -31,9 +31,19 @@ class HybridSnapshot:
     chunks: tuple[Chunk, ...]
     vector: VectorIndex
     lexical: LexicalIndex
+    build_config: dict | None = None
+    document_hashes: dict[str, str] | None = None
 
     @classmethod
-    def build(cls, version: str, identity: dict, chunks: list[Chunk], vectors):
+    def build(
+        cls,
+        version: str,
+        identity: dict,
+        chunks: list[Chunk],
+        vectors,
+        build_config=None,
+        document_hashes=None,
+    ):
         identifiers = [chunk.chunk_id for chunk in chunks]
         return cls(
             version,
@@ -41,6 +51,8 @@ class HybridSnapshot:
             tuple(chunks),
             VectorIndex.build(vectors, identifiers),
             LexicalIndex(identifiers, [chunk.text for chunk in chunks]),
+            dict(build_config) if build_config is not None else None,
+            dict(document_hashes) if document_hashes is not None else None,
         )
 
     def save(self, directory: Path):
@@ -54,6 +66,8 @@ class HybridSnapshot:
             "schema_version": 1,
             "version": self.version,
             "embedding_identity": self.embedding_identity,
+            "build_config": self.build_config,
+            "document_hashes": self.document_hashes,
             "hashes": {name: sha256((directory / name).read_bytes()).hexdigest() for name in FILES},
         }
         (directory / "generation.json").write_text(json.dumps(manifest), encoding="utf-8")
@@ -88,7 +102,15 @@ class HybridSnapshot:
                 or chunk.page_end < chunk.page_start
             ):
                 raise ValueError("Chunk provenance is invalid")
-        return cls(manifest["version"], manifest["embedding_identity"], chunks, vector, lexical)
+        return cls(
+            manifest["version"],
+            manifest["embedding_identity"],
+            chunks,
+            vector,
+            lexical,
+            manifest.get("build_config"),
+            manifest.get("document_hashes"),
+        )
 
     def search(
         self,

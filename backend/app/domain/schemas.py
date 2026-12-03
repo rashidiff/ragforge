@@ -53,6 +53,8 @@ class Message(Contract):
 
 class MessageList(Contract):
     messages: list[Message]
+    has_more: bool | None = None
+    next_before_sequence: int | None = Field(default=None, ge=1)
 
 
 class MessageSubmission(Contract):
