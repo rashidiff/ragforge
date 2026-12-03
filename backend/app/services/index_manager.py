@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 from app.config import Settings
 
-from .chunking import Chunker
+from .chunking import Chunk, Chunker
 from .embeddings import EmbeddingError, LocalEmbeddings
 from .local_reranker import LocalReranker, RerankerError
 from .pdf_extraction import extract_pages
@@ -341,7 +341,10 @@ class IndexManager:
         documents = [
             entry for entry in self.library.list() if entry["status"] not in {"deleted", "deleting"}
         ]
-        chunks, included, warnings_by_id, reusable_vectors = [], {}, {}, []
+        chunks: list[Chunk] = []
+        included: dict[str, str] = {}
+        warnings_by_id: dict[str, list[str]] = {}
+        reusable_vectors: list[object] = []
         # An empty generation must also remove every old source, without a model download.
         if documents:
             self._progress(job_id, "loading_model")
@@ -366,21 +369,20 @@ class IndexManager:
                 "encoding": "empty",
             }
             build_config = None
-        reusable = {}
+        reusable: dict[str, list[tuple[Chunk, object]]] = {}
+        snapshot = self._snapshot
         if (
-            self._snapshot is not None
-            and self._compatible(self._snapshot)
-            and self._snapshot.build_config == build_config
+            snapshot is not None
+            and self._compatible(snapshot)
+            and snapshot.build_config == build_config
         ):
-            reusable = {chunk.document_id: [] for chunk in self._snapshot.chunks}
-            for chunk, vector in zip(self._snapshot.chunks, self._snapshot.vector.vectors()):
+            reusable = {chunk.document_id: [] for chunk in snapshot.chunks}
+            for chunk, vector in zip(snapshot.chunks, snapshot.vector.vectors()):
                 reusable[chunk.document_id].append((chunk, vector))
         for position, document in enumerate(documents):
             identifier = document["document_id"]
             cached = reusable.get(identifier)
-            if cached and document["sha256"] == (self._snapshot.document_hashes or {}).get(
-                identifier
-            ):
+            if cached and document["sha256"] == (snapshot.document_hashes or {}).get(identifier):
                 chunks.extend(chunk for chunk, _ in cached)
                 reusable_vectors.extend(vector for _, vector in cached)
                 included[identifier] = document["sha256"]

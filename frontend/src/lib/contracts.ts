@@ -35,6 +35,8 @@ export interface Message {
 
 export interface MessageList {
   messages: Array<Message>;
+  has_more?: boolean | null;
+  next_before_sequence?: number | null;
 }
 
 export interface MessageSubmission {
